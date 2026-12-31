@@ -814,7 +814,7 @@
         let micBuffer = null;
         let micTimerId = null;
         let micHistory = [];
-        // Beta 63: diagnòstic passiu; no modifica els criteris d'encert.
+        // Beta 64: diagnòstic passiu; no modifica els criteris d'encert.
         const diagnosticRows = [];
         let diagnosticLastFrame = 0, diagnosticSamples = 0;
         function diag(event, detail = {}) {
@@ -3398,7 +3398,8 @@
                 source.connect(micAnalyser);
                 micRing = new Float32Array(4096); micPos = 0; micFill = 0;
                 micHistory = [];
-                if (audioCtx.audioWorklet && window.AudioWorkletNode) {
+                diag("capture_selected", {reason:"AnalyserNode forced for comparison"});
+                if (false && audioCtx.audioWorklet && window.AudioWorkletNode) { // Beta 64: prova controlada amb AnalyserNode
                     try {
                         const code = `class GuitarCapture extends AudioWorkletProcessor {
                             process(inputs) {
