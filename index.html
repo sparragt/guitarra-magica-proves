@@ -814,6 +814,7 @@
         let micBuffer = null;
         let micTimerId = null;
         let micHistory = [];
+          let micLastAssignedBeat = -999;
         // Beta 64: diagnòstic passiu; no modifica els criteris d'encert.
         const diagnosticRows = [];
         let diagnosticLastFrame = 0, diagnosticSamples = 0;
@@ -831,7 +832,7 @@
             const csv = '\uFEFF' + [cols.join(';'), ...diagnosticRows.map(r => cols.map(c => esc(r[c])).join(';'))].join('\r\n');
             const blob = new Blob([csv], {type:'text/csv;charset=utf-8'});
             const url = URL.createObjectURL(blob), a = document.createElement('a');
-            a.href=url; a.download='Guitarra_Magica_Beta63_diagnostic_'+new Date().toISOString().replace(/[:.]/g,'-')+'.csv';
+            a.href=url; a.download='Guitarra_Magica_Beta65_diagnostic_'+new Date().toISOString().replace(/[:.]/g,'-')+'.csv';
             document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),1000);
         }
         window.downloadDiagnosticCSV = downloadDiagnosticCSV;
@@ -1633,7 +1634,8 @@
             lastEvaluatedNote = { freq: 0, beat: -999, noteBeat: -999, rms: 0 };
             prevMicRms = 0;
             micHistory = [];
-            clearMetronomeDotClasses();
+              micLastAssignedBeat = -999;
+              clearMetronomeDotClasses();
 
             const scoreEl = document.getElementById("scoreDisplay");
             const errorEl = document.getElementById("errorDisplay");
@@ -3398,7 +3400,8 @@
                 source.connect(micAnalyser);
                 micRing = new Float32Array(4096); micPos = 0; micFill = 0;
                 micHistory = [];
-                diag("capture_selected", {reason:"AnalyserNode forced for comparison"});
+                  micLastAssignedBeat = -999;
+                  diag("capture_selected", {reason:"AnalyserNode forced for comparison"});
                 if (false && audioCtx.audioWorklet && window.AudioWorkletNode) { // Beta 64: prova controlada amb AnalyserNode
                     try {
                         const code = `class GuitarCapture extends AudioWorkletProcessor {
@@ -3655,16 +3658,33 @@
             }
         }
 
-        function recoverMicHit(note) {
-            if (note.status !== 'pending') return;
-            const {early,late}=getNoteMicWindow(note);
-            const candidates=micHistory.filter(o => !o.used && o.beat >= note.beat-early &&
-                o.beat <= note.beat+late && Math.abs(12*Math.log2(o.freq/note.freq)) <= 0.56);
-            if (!candidates.length) return;
-            candidates.sort((a,b)=>Math.abs(a.beat-note.beat)-Math.abs(b.beat-note.beat));
-            candidates[0].used=true;
-            recordMicHit(note,candidates[0].freq,candidates[0].rms);
-        }
+          function pitchDistance(a, b) {
+              return a > 0 && b > 0 ? Math.abs(12 * Math.log2(a / b)) : Infinity;
+          }
+          function matchObservationToNote(note, obs) {
+              if (!obs || obs.used || obs.beat <= micLastAssignedBeat + 0.004 * bpm / 60) return false;
+              const {early, late} = getNoteMicWindow(note);
+              if (obs.beat < note.beat - early || obs.beat > note.beat + late) return false;
+              if (pitchDistance(obs.freq, note.freq) > 0.56) return false;
+              const idx = activeNotes.indexOf(note);
+              const previous = idx > 0 ? activeNotes[idx - 1] : null;
+              if (previous && previous.status === 'hit' && pitchDistance(previous.freq, note.freq) < 0.1) {
+                  // A sustained pitch alone cannot validate a second attack.
+                  if (!obs.onset && !(obs.beat >= note.beat && obs.rising)) return false;
+              }
+              return true;
+          }
+          function recoverMicHit(note) {
+              if (note.status !== 'pending') return;
+              const candidates = micHistory.filter(o => matchObservationToNote(note, o));
+              if (!candidates.length) return;
+              candidates.sort((a,b) => Math.abs(a.beat-note.beat)-Math.abs(b.beat-note.beat));
+              const chosen = candidates[0];
+              chosen.used = true;
+              micLastAssignedBeat = chosen.beat;
+              diag('history_match',{expected:note.name, note_beat:note.beat, freq_hz:chosen.freq, reason:chosen.onset?'onset':'pitch'});
+              recordMicHit(note, chosen.freq, chosen.rms);
+          }
         function recordMicHit(note,freq,rms) {
             if (note.status !== 'pending') return;
             diag('note_accepted',{expected:note.name,expected_hz:note.freq,note_beat:note.beat,freq_hz:freq,rms});
@@ -3717,7 +3737,7 @@
             if (isPlaying && !isCountingIn && freq > 0 && rms >= 0.012) {
                 const last=micHistory[micHistory.length-1];
                 if (!last || heardBeat-last.beat >= 0.022*bpm/60 || isOnset)
-                    micHistory.push({freq,rms,beat:heardBeat,used:false});
+                    micHistory.push({freq,rms,beat:heardBeat,used:false,onset:isOnset,rising:isOnset});
             }
             micHistory=micHistory.filter(o=>micNowBeat-o.beat < 0.32*bpm/60);
             const pendingInSegment = (isPlaying && !isCountingIn)
@@ -3757,30 +3777,13 @@
                 return;
             }
 
-            const semitoneErr = Math.abs(12 * Math.log2(freq / targetPending.freq));
-            const matchesPrevPitch = lastEvaluatedNote.freq > 0 &&
-                (elapsedBeats - lastEvaluatedNote.beat) < 1.5 &&
-                Math.abs(12 * Math.log2(freq / lastEvaluatedNote.freq)) <= 0.60;
-
-            if (semitoneErr <= 0.56) {
-                // Si dues notes seguides tenen la mateixa altura, espera un nou atac o arribar al temps exacte
-                if (matchesPrevPitch && !isOnset &&
-                    lastMicOnsetBeat < targetPending.beat - Math.min(0.06 * bpm / 60, targetPending.duration * 0.20) &&
-                    heardBeat < targetPending.beat + Math.min(0.04 * bpm / 60, targetPending.duration * 0.12)) {
-                    return;
-                }
-
-                const obs=[...micHistory].reverse().find(o=>!o.used &&
-                    Math.abs(o.beat-heardBeat)<0.08*bpm/60 &&
-                    Math.abs(12*Math.log2(o.freq/targetPending.freq))<=0.56);
-                if (obs) obs.used=true;
-                recordMicHit(targetPending,freq,rms);
-            } else if (semitoneErr >= 0.72) {
-                // No penalitzem ressonancies o atacs inestables abans de la verificacio final.
-                wrongNoteTracker.count=0;
-            } else {
-                wrongNoteTracker.count = 0;
-            }
+              // One-to-one chronological matching. Historical readings remain available
+              // until the existing delayed verification, without widening its window.
+              if (pitchDistance(freq, targetPending.freq) <= 0.56) {
+                  recoverMicHit(targetPending);
+              } else {
+                  wrongNoteTracker.count = 0;
+              }
         }
 
         /**
@@ -3861,6 +3864,20 @@
                 }
             }
 
+              // Beta 65: check a shorter-period octave candidate only when the
+              // waveform itself supports it. Never blindly double the pitch.
+              const halfTau = Math.round(bestTau / 2);
+              if (halfTau >= minLag + 1 && halfTau < maxLag - 1) {
+                  let candidate = halfTau;
+                  for (let k = Math.max(minLag, halfTau - 3); k <= Math.min(maxLag - 1, halfTau + 3); k++) {
+                      if (cmndf[k] < cmndf[candidate]) candidate = k;
+                  }
+                  if (cmndf[candidate] < 0.18 &&
+                      cmndf[candidate] <= cmndf[bestTau] * 1.45) {
+                      diag('octave_candidate', {freq_hz:sampleRate / candidate, reason:'supported shorter period'});
+                      bestTau = candidate;
+                  }
+              }
             // Interpolació parabòlica sobre CMNDF
             let betterTau = bestTau;
             if (bestTau > minLag && bestTau < maxLag) {
