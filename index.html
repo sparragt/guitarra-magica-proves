@@ -814,7 +814,7 @@
             const csv = '\uFEFF' + [cols.join(';'), ...diagnosticRows.map(r => cols.map(c => esc(r[c])).join(';'))].join('\r\n');
             const blob = new Blob([csv], {type:'text/csv;charset=utf-8'});
             const url = URL.createObjectURL(blob), a = document.createElement('a');
-            a.href=url; a.download='Guitarra_Magica_Beta69_diagnostic_'+new Date().toISOString().replace(/[:.]/g,'-')+'.csv';
+            a.href=url; a.download='Guitarra_Magica_Beta70_diagnostic_'+new Date().toISOString().replace(/[:.]/g,'-')+'.csv';
             document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),1000);
         }
         window.downloadDiagnosticCSV = downloadDiagnosticCSV;
@@ -3625,6 +3625,18 @@
             }
         }
 
+        // Beta 70: assignacio temporal de lectures en finestres solapades al mobil.
+        function mobileTransitionOwner(beat, freq) {
+            if (!isMobileAudioDevice() || !isPlaying || isCountingIn) return null;
+            const options = activeNotes.filter(n => {
+                if (n.status !== 'pending') return false;
+                const w = getNoteMicWindow(n);
+                return beat >= n.beat-w.early && beat <= n.beat+w.late &&
+                    Math.abs(12*Math.log2(freq/n.freq)) <= 0.56;
+            });
+            options.sort((a,b)=>Math.abs(beat-a.beat)-Math.abs(beat-b.beat));
+            return options[0] || null;
+        }
         function recoverMicHit(note) {
             if (note.status !== 'pending') return;
             const {early,late}=getNoteMicWindow(note);
@@ -3632,8 +3644,13 @@
                 o.beat <= note.beat+late && Math.abs(12*Math.log2(o.freq/note.freq)) <= 0.56);
             if (!candidates.length) return;
             candidates.sort((a,b)=>Math.abs(a.beat-note.beat)-Math.abs(b.beat-note.beat));
-            candidates[0].used=true;
-            recordMicHit(note,candidates[0].freq,candidates[0].rms);
+            const chosen = isMobileAudioDevice() ? candidates.find(o => {
+                const owner = mobileTransitionOwner(o.beat,o.freq);
+                return !owner || owner.uid === note.uid;
+            }) : candidates[0];
+            if (!chosen) return;
+            chosen.used=true;
+            recordMicHit(note,chosen.freq,chosen.rms);
         }
         function recordMicHit(note,freq,rms) {
             if (note.status !== 'pending') return;
@@ -3702,7 +3719,8 @@
             const matchingPending = pendingInSegment.find(
                 n => Math.abs(12 * Math.log2(freq / n.freq)) <= 0.56
             );
-            const targetPending = matchingPending || pendingInSegment[0] || null;
+            const owner = mobileTransitionOwner(heardBeat, freq);
+            const targetPending = owner || matchingPending || pendingInSegment[0] || null;
 
             // Troba la nota més propera prioritzant la selecció activa i l'enarmonia de l'objectiu
             let closest = null;
@@ -3744,6 +3762,12 @@
                     Math.abs(o.beat-heardBeat)<0.08*bpm/60 &&
                     Math.abs(12*Math.log2(o.freq/targetPending.freq))<=0.56);
                 if (obs) obs.used=true;
+                if (isMobileAudioDevice()) {
+                    const idx = activeNotes.indexOf(targetPending);
+                    if (idx > 0 && activeNotes[idx-1].freq !== targetPending.freq)
+                        diag('mobile_transition_match',{expected:targetPending.name,expected_hz:targetPending.freq,
+                            freq_hz:freq,note_beat:targetPending.beat,reason:'nearest_matching_window'});
+                }
                 recordMicHit(targetPending,freq,rms);
             } else if (semitoneErr >= 0.72) {
                 // No penalitzem ressonancies o atacs inestables abans de la verificacio final.
