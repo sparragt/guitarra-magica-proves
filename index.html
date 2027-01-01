@@ -814,7 +814,7 @@
             const csv = '\uFEFF' + [cols.join(';'), ...diagnosticRows.map(r => cols.map(c => esc(r[c])).join(';'))].join('\r\n');
             const blob = new Blob([csv], {type:'text/csv;charset=utf-8'});
             const url = URL.createObjectURL(blob), a = document.createElement('a');
-            a.href=url; a.download='Guitarra_Magica_Beta66_diagnostic_'+new Date().toISOString().replace(/[:.]/g,'-')+'.csv';
+            a.href=url; a.download='Guitarra_Magica_Beta68_diagnostic_'+new Date().toISOString().replace(/[:.]/g,'-')+'.csv';
             document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),1000);
         }
         window.downloadDiagnosticCSV = downloadDiagnosticCSV;
@@ -3828,6 +3828,41 @@
                     bestTau = minIdx;
                 } else {
                     return { freq: -1, rms, confidence: 0 };
+                }
+            }
+
+            // Beta 68: només al mòbil, comprovar si el període seleccionat
+            // és un múltiple espuri (2x/3x) d'un període més curt.
+            // Exigim una vall CMNDF local forta i comparable a la vall original.
+            // No fem mai una multiplicació cega de la freqüència.
+            if (isMobileAudioDevice() && bestTau > 0) {
+                const originalTau = bestTau;
+                const originalVal = cmndf[originalTau];
+                for (const divisor of [3, 2]) {
+                    const center = originalTau / divisor;
+                    if (center < minLag + 2 || center > maxLag - 3) continue;
+                    let candidate = -1;
+                    let candidateVal = 1;
+                    const lo = Math.max(minLag + 1, Math.floor(center - 3));
+                    const hi = Math.min(maxLag - 1, Math.ceil(center + 3));
+                    for (let t = lo; t <= hi; t++) {
+                        if (cmndf[t] < candidateVal && cmndf[t] <= cmndf[t-1] && cmndf[t] <= cmndf[t+1]) {
+                            candidate = t;
+                            candidateVal = cmndf[t];
+                        }
+                    }
+                    // La periodicitat curta ha de ser inequívoca; no es corregeix
+                    // si només hi ha energia harmònica feble o soroll d'atac.
+                    if (candidate > 0 && candidateVal < 0.115 &&
+                        candidateVal <= originalVal * 1.28 + 0.015) {
+                        diag('mobile_period_candidate', {
+                            freq_hz: (sampleRate / candidate).toFixed(2),
+                            confidence: (1-candidateVal).toFixed(3),
+                            reason: 'period_divisor_' + divisor
+                        });
+                        bestTau = candidate;
+                        break;
+                    }
                 }
             }
 
