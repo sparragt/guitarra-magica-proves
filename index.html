@@ -807,14 +807,45 @@
                 beat: typeof elapsedBeats === 'number' ? elapsedBeats.toFixed(4) : '',
                 ...detail});
         }
+        // Beta 72: observacio temporal passiva, sense intervenir en la puntuacio.
+        const temporalRejected = [];
+        const temporalFirstCandidate = new Set();
+        function temporalObservePitch(freq, heardBeat, rms) {
+            if (!isPlaying || isCountingIn || !Number.isFinite(freq) || freq <= 0) return;
+            const now = performance.now();
+            for (const r of temporalRejected) {
+                if (now-r.ms > 180) continue;
+                if (Math.abs(12*Math.log2(freq/r.freq)) <= 0.56) {
+                    diag('post_rejection_pitch', {note_uid:r.uid, expected:r.name,expected_hz:r.freq,
+                        note_beat:r.beat, freq_hz:freq, pitch_beat:heardBeat.toFixed(4),
+                        after_rejection_ms:(now-r.ms).toFixed(1),rms:rms.toFixed(5)});
+                    r.ms = -1e10; // una sola evidencia per rebuig
+                }
+            }
+            for (const n of activeNotes) {
+                if (n.status !== 'pending' || Math.abs(n.beat-heardBeat)>0.65) continue;
+                if (Math.abs(12*Math.log2(freq/n.freq))>0.56) continue;
+                const uid = String(n.uid ?? n.id ?? n.name)+'@'+n.beat;
+                if (temporalFirstCandidate.has(uid)) continue;
+                temporalFirstCandidate.add(uid);
+                const w=getNoteMicWindow(n);
+                diag('first_expected_pitch', {note_uid:uid,expected:n.name,expected_hz:n.freq,
+                    note_beat:n.beat,window_start:(n.beat-w.early).toFixed(4),
+                    window_end:(n.beat+w.late).toFixed(4),pitch_beat:heardBeat.toFixed(4),
+                    relative_ms:((heardBeat-n.beat)*60000/bpm).toFixed(1),
+                    status:n.status,freq_hz:freq,rms:rms.toFixed(5)});
+            }
+            if (temporalFirstCandidate.size>5000) temporalFirstCandidate.clear();
+            while (temporalRejected.length>80) temporalRejected.shift();
+        }
         function downloadDiagnosticCSV() {
             diag('export', {samples: diagnosticSamples});
-            const cols = ['time','ms','event','mode','beat','samples','gap_ms','yin_ms','freq_hz','rms','onset','expected','expected_hz','reason','note_beat','confidence','attack_beat','pitch_beat','delay_ms'];
+            const cols = ['time','ms','event','mode','beat','samples','gap_ms','yin_ms','freq_hz','rms','onset','expected','expected_hz','reason','note_beat','confidence','attack_beat','pitch_beat','delay_ms','note_uid','window_start','window_end','relative_ms','status','rejection_ms','after_rejection_ms'];
             const esc = v => '"' + String(v ?? '').replace(/"/g,'""') + '"';
             const csv = '\uFEFF' + [cols.join(';'), ...diagnosticRows.map(r => cols.map(c => esc(r[c])).join(';'))].join('\r\n');
             const blob = new Blob([csv], {type:'text/csv;charset=utf-8'});
             const url = URL.createObjectURL(blob), a = document.createElement('a');
-            a.href=url; a.download='Guitarra_Magica_Beta71_diagnostic_'+new Date().toISOString().replace(/[:.]/g,'-')+'.csv';
+            a.href=url; a.download='Guitarra_Magica_Beta72_diagnostic_'+new Date().toISOString().replace(/[:.]/g,'-')+'.csv';
             document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),1000);
         }
         window.downloadDiagnosticCSV = downloadDiagnosticCSV;
@@ -3597,6 +3628,16 @@
             if (!note || note.status !== "pending") return;
 
             diag("note_rejected",{expected:note.name,expected_hz:note.freq,note_beat:note.beat,reason:detectedFreq == null ? "no accepted pitch in window" : "incorrect pitch",freq_hz:detectedFreq});
+            // Snapshot del termini real de decisio, sense modificar-lo.
+            {
+                const w=getNoteMicWindow(note);
+                const uid=String(note.uid ?? note.id ?? note.name)+'@'+note.beat;
+                diag('decision_deadline',{note_uid:uid,expected:note.name,expected_hz:note.freq,
+                    note_beat:note.beat,window_start:(note.beat-w.early).toFixed(4),
+                    window_end:(note.beat+w.late).toFixed(4),
+                    relative_ms:((elapsedBeats-note.beat)*60000/bpm).toFixed(1),status:note.status});
+                temporalRejected.push({uid,name:note.name,freq:note.freq,beat:note.beat,ms:performance.now()});
+            }
             note.status = "missed";
             errors += 1;
             streak = 0;
@@ -3665,6 +3706,11 @@
             const yinMs=performance.now()-yinStart;
             if (!micWorklet) diagnosticSamples += micBuffer.length;
             diag('yin',{yin_ms:yinMs.toFixed(2),freq_hz:Number.isFinite(freq)?freq:'',rms:rms.toFixed(5),confidence:confidence ?? '',samples:diagnosticSamples});
+            // Lectures de frequencia abans i despres de la decisio (nomes registre).
+            if (Number.isFinite(freq) && freq > 0) {
+                const diagnosticBeat = typeof elapsedBeats === 'number' ? elapsedBeats : 0;
+                temporalObservePitch(freq, diagnosticBeat, rms);
+            }
             // Atac adaptatiu: compara amb el nivell de fons i amb la lectura anterior.
             micRmsFloor = 0.97 * micRmsFloor + 0.03 * Math.min(rms, micRmsFloor * 1.3);
             const isOnset = rms > Math.max(0.017, micRmsFloor * 2.1) &&
