@@ -814,7 +814,7 @@
             const csv = '\uFEFF' + [cols.join(';'), ...diagnosticRows.map(r => cols.map(c => esc(r[c])).join(';'))].join('\r\n');
             const blob = new Blob([csv], {type:'text/csv;charset=utf-8'});
             const url = URL.createObjectURL(blob), a = document.createElement('a');
-            a.href=url; a.download='Guitarra_Magica_Beta68_diagnostic_'+new Date().toISOString().replace(/[:.]/g,'-')+'.csv';
+            a.href=url; a.download='Guitarra_Magica_Beta69_diagnostic_'+new Date().toISOString().replace(/[:.]/g,'-')+'.csv';
             document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),1000);
         }
         window.downloadDiagnosticCSV = downloadDiagnosticCSV;
@@ -3863,6 +3863,49 @@
                         bestTau = candidate;
                         break;
                     }
+                }
+            }
+
+            // Beta 69: contrast espectral només al mòbil, sobre el candidat YIN.
+            // Goertzel mesura energia a la freqüència candidata i als seus
+            // múltiples; no usa la nota esperada per decidir l'altura.
+            if (isMobileAudioDevice() && bestTau > 0) {
+                const baseHz = sampleRate / bestTau;
+                const n = Math.min(buffer.length, 4096);
+                const spectralPower = (hz) => {
+                    if (hz < 72 || hz > Math.min(1900, sampleRate * 0.45)) return 0;
+                    const w = 2 * Math.PI * hz / sampleRate;
+                    const coeff = 2 * Math.cos(w);
+                    let q0 = 0, q1 = 0, q2 = 0;
+                    for (let i = 0; i < n; i++) {
+                        const win = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (n - 1));
+                        q0 = buffer[i] * win + coeff * q1 - q2;
+                        q2 = q1; q1 = q0;
+                    }
+                    return Math.max(0, q1*q1 + q2*q2 - coeff*q1*q2);
+                };
+                const baseEnergy = spectralPower(baseHz);
+                let chosen = bestTau;
+                let chosenRatio = 0;
+                for (const mult of [3, 2]) {
+                    const hz = baseHz * mult;
+                    if (hz > 490) continue;
+                    const fundamental = spectralPower(hz);
+                    const harmonic = spectralPower(hz * 2);
+                    const score = fundamental + 0.35 * harmonic;
+                    const ratio = score / Math.max(1e-8, baseEnergy);
+                    // Conservador: el candidat alt ha de dominar clarament.
+                    if (ratio > 5 && ratio > chosenRatio && fundamental > baseEnergy * 3) {
+                        chosen = Math.round(bestTau / mult);
+                        chosenRatio = ratio;
+                    }
+                    diag('mobile_spectrum', {freq_hz:hz.toFixed(2),
+                        confidence:ratio.toFixed(3),reason:'candidate_x'+mult});
+                }
+                if (chosen !== bestTau && chosen > minLag) {
+                    diag('mobile_spectral_correction', {freq_hz:(sampleRate/chosen).toFixed(2),
+                        confidence:chosenRatio.toFixed(3),reason:'harmonic_dominance'});
+                    bestTau = chosen;
                 }
             }
 
