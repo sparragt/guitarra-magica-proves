@@ -809,12 +809,12 @@
         }
         function downloadDiagnosticCSV() {
             diag('export', {samples: diagnosticSamples});
-            const cols = ['time','ms','event','mode','beat','samples','gap_ms','yin_ms','freq_hz','rms','onset','expected','expected_hz','reason','note_beat','confidence'];
+            const cols = ['time','ms','event','mode','beat','samples','gap_ms','yin_ms','freq_hz','rms','onset','expected','expected_hz','reason','note_beat','confidence','attack_beat','pitch_beat','delay_ms'];
             const esc = v => '"' + String(v ?? '').replace(/"/g,'""') + '"';
             const csv = '\uFEFF' + [cols.join(';'), ...diagnosticRows.map(r => cols.map(c => esc(r[c])).join(';'))].join('\r\n');
             const blob = new Blob([csv], {type:'text/csv;charset=utf-8'});
             const url = URL.createObjectURL(blob), a = document.createElement('a');
-            a.href=url; a.download='Guitarra_Magica_Beta70_diagnostic_'+new Date().toISOString().replace(/[:.]/g,'-')+'.csv';
+            a.href=url; a.download='Guitarra_Magica_Beta71_diagnostic_'+new Date().toISOString().replace(/[:.]/g,'-')+'.csv';
             document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),1000);
         }
         window.downloadDiagnosticCSV = downloadDiagnosticCSV;
@@ -823,6 +823,7 @@
         let micFeedbackTimer = null;
         let prevMicRms = 0;
         let lastMicOnsetBeat = -999;
+          let mobileAttackQueue = []; // Beta 71: atacs pendents de confirmar amb altura
         let micRmsFloor = 0.008;
         let wrongNoteTracker = { uid: null, freq: 0, count: 0 };
         let lastEvaluatedNote = { freq: 0, beat: -999, noteBeat: -999, rms: 0 };
@@ -3480,7 +3481,7 @@
             }
             if (micSource) {try {micSource.disconnect();} catch (_) {} micSource=null;}
             if (micWorkletURL) {URL.revokeObjectURL(micWorkletURL);micWorkletURL=null;}
-            micRing=null;micFill=0;micHistory=[];
+            micRing=null;micFill=0;micHistory=[];mobileAttackQueue=[];
             micAnalyser = null;
             micBuffer = null;
             prevMicRms = 0;
@@ -3625,18 +3626,6 @@
             }
         }
 
-        // Beta 70: assignacio temporal de lectures en finestres solapades al mobil.
-        function mobileTransitionOwner(beat, freq) {
-            if (!isMobileAudioDevice() || !isPlaying || isCountingIn) return null;
-            const options = activeNotes.filter(n => {
-                if (n.status !== 'pending') return false;
-                const w = getNoteMicWindow(n);
-                return beat >= n.beat-w.early && beat <= n.beat+w.late &&
-                    Math.abs(12*Math.log2(freq/n.freq)) <= 0.56;
-            });
-            options.sort((a,b)=>Math.abs(beat-a.beat)-Math.abs(beat-b.beat));
-            return options[0] || null;
-        }
         function recoverMicHit(note) {
             if (note.status !== 'pending') return;
             const {early,late}=getNoteMicWindow(note);
@@ -3644,13 +3633,8 @@
                 o.beat <= note.beat+late && Math.abs(12*Math.log2(o.freq/note.freq)) <= 0.56);
             if (!candidates.length) return;
             candidates.sort((a,b)=>Math.abs(a.beat-note.beat)-Math.abs(b.beat-note.beat));
-            const chosen = isMobileAudioDevice() ? candidates.find(o => {
-                const owner = mobileTransitionOwner(o.beat,o.freq);
-                return !owner || owner.uid === note.uid;
-            }) : candidates[0];
-            if (!chosen) return;
-            chosen.used=true;
-            recordMicHit(note,chosen.freq,chosen.rms);
+            candidates[0].used=true;
+            recordMicHit(note,candidates[0].freq,candidates[0].rms);
         }
         function recordMicHit(note,freq,rms) {
             if (note.status !== 'pending') return;
@@ -3689,6 +3673,11 @@
             if (isOnset) lastMicOnsetBeat = isPlaying && audioCtx.state === 'running'
                 ? (audioCtx.currentTime - audioBeatOrigin - outputDelaySeconds()) * bpm / 60 - micAnalysisLatencyBeats()
                 : elapsedBeats - micAnalysisLatencyBeats();
+              // Beta 71: conserva el temps de l'atac, independentment de si YIN ja ha trobat altura.
+            if (isMobileAudioDevice() && isOnset && isPlaying && !isCountingIn) {
+                mobileAttackQueue.push({beat:lastMicOnsetBeat, used:false});
+                diag('mobile_attack_pending', {attack_beat:lastMicOnsetBeat.toFixed(4), rms:rms.toFixed(5)});
+            }
             prevMicRms = rms;
 
             if (!Number.isFinite(freq) || freq < 72 || freq > 480) {
@@ -3701,6 +3690,10 @@
                 ? (audioCtx.currentTime - audioBeatOrigin - outputDelaySeconds()) * bpm / 60
                 : elapsedBeats;
             const heardBeat = micNowBeat - micAnalysisLatencyBeats();
+            // Retenció curta (120 ms): mai no s'amplia la finestra de la nota.
+            if (isMobileAudioDevice()) mobileAttackQueue = mobileAttackQueue.filter(a =>
+                !a.used && heardBeat >= a.beat - 0.015 * bpm / 60 &&
+                heardBeat - a.beat <= 0.120 * bpm / 60);
             if (isPlaying && !isCountingIn && freq > 0 && rms >= 0.012) {
                 const last=micHistory[micHistory.length-1];
                 if (!last || heardBeat-last.beat >= 0.022*bpm/60 || isOnset)
@@ -3719,8 +3712,25 @@
             const matchingPending = pendingInSegment.find(
                 n => Math.abs(12 * Math.log2(freq / n.freq)) <= 0.56
             );
-            const owner = mobileTransitionOwner(heardBeat, freq);
-            const targetPending = owner || matchingPending || pendingInSegment[0] || null;
+              // Només al mòbil: una altura posterior pot confirmar un atac anterior,
+            // sempre que l'atac sigui dins la finestra ORIGINAL de la nota.
+            let linkedAttack = null, linkedTarget = null;
+            if (isMobileAudioDevice() && isPlaying && !isCountingIn && rms >= 0.012) {
+                for (const attack of mobileAttackQueue) {
+                    if (attack.used || heardBeat < attack.beat || heardBeat - attack.beat > 0.120*bpm/60) continue;
+                    const possible = activeNotes.filter(n => {
+                        if (n.status !== 'pending') return false;
+                        const w = getNoteMicWindow(n);
+                        return attack.beat >= n.beat-w.early && attack.beat <= n.beat+w.late &&
+                            Math.abs(12*Math.log2(freq/n.freq)) <= 0.56;
+                    });
+                    possible.sort((a,b) => Math.abs(a.beat-attack.beat)-Math.abs(b.beat-attack.beat));
+                    if (possible.length && (!linkedAttack || attack.beat > linkedAttack.beat)) {
+                        linkedAttack=attack; linkedTarget=possible[0];
+                    }
+                }
+            }
+            const targetPending = linkedTarget || matchingPending || pendingInSegment[0] || null;
 
             // Troba la nota més propera prioritzant la selecció activa i l'enarmonia de l'objectiu
             let closest = null;
@@ -3752,7 +3762,7 @@
 
             if (semitoneErr <= 0.56) {
                 // Si dues notes seguides tenen la mateixa altura, espera un nou atac o arribar al temps exacte
-                if (matchesPrevPitch && !isOnset &&
+                if (matchesPrevPitch && !isOnset && !linkedAttack &&
                     lastMicOnsetBeat < targetPending.beat - Math.min(0.06 * bpm / 60, targetPending.duration * 0.20) &&
                     heardBeat < targetPending.beat + Math.min(0.04 * bpm / 60, targetPending.duration * 0.12)) {
                     return;
@@ -3762,11 +3772,11 @@
                     Math.abs(o.beat-heardBeat)<0.08*bpm/60 &&
                     Math.abs(12*Math.log2(o.freq/targetPending.freq))<=0.56);
                 if (obs) obs.used=true;
-                if (isMobileAudioDevice()) {
-                    const idx = activeNotes.indexOf(targetPending);
-                    if (idx > 0 && activeNotes[idx-1].freq !== targetPending.freq)
-                        diag('mobile_transition_match',{expected:targetPending.name,expected_hz:targetPending.freq,
-                            freq_hz:freq,note_beat:targetPending.beat,reason:'nearest_matching_window'});
+                  if (linkedAttack && linkedTarget === targetPending) {
+                    linkedAttack.used = true;
+                    diag('mobile_attack_pitch_link', {expected:targetPending.name,expected_hz:targetPending.freq,
+                        note_beat:targetPending.beat,attack_beat:linkedAttack.beat.toFixed(4),
+                        pitch_beat:heardBeat.toFixed(4),delay_ms:((heardBeat-linkedAttack.beat)*60000/bpm).toFixed(1),freq_hz:freq});
                 }
                 recordMicHit(targetPending,freq,rms);
             } else if (semitoneErr >= 0.72) {
