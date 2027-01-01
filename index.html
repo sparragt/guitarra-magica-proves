@@ -3,17 +3,7 @@
 <head><meta name="MSRAI_Label_c3feb43e-95d4-42a1-ae97-85d136991a95_AI_Disclosure" content="Made with AI">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <meta name="mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="theme-color" content="#ecfdf5">
-    <meta name="application-name" content="Guitarra Màgica">
-    <meta name="apple-mobile-web-app-title" content="Guitarra Màgica">
     <meta name="description" content="Dictat instrumental interactiu de guitarra amb pentagrama, metrònom i detecció de notes pel micròfon.">
-    <!-- Fitxers PWA (manifest, icona vectorial i icona per a iPhone/iPad) -->
-    <link rel="manifest" href="./manifest.json">
-    <link rel="icon" type="image/svg+xml" href="./icon.svg">
-    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
     <title>Guitarra Màgica — Dictat instrumental</title>
     <!-- Tailwind CSS per al disseny responsiu i modern -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -416,13 +406,6 @@
                         <span id="fullscreenIcon">⛶</span>
                         <span id="fullscreenLabel" class="hidden sm:inline">Pantalla completa</span>
                     </button>
-
-                    <!-- Botó per instal·lar l'app (PWA) al mòbil o ordinador (s'amaga quan ja està instal·lada) -->
-                    <button type="button" id="installPwaBtn" onclick="installPwaApp()" title="Instal·lar Guitarra Màgica com a aplicació" class="hidden min-h-[40px] bg-teal-500 hover:bg-teal-600 active:scale-95 text-white font-bold px-3 sm:px-3.5 py-1.5 rounded-full text-xs sm:text-sm shadow-sm transition inline-flex items-center gap-1.5 cursor-pointer">
-                        <span>📲</span>
-                        <span class="hidden sm:inline">Instal·lar app</span>
-                        <span class="sm:hidden">Instal·lar</span>
-                    </button>
                 </div>
             </div>
 
@@ -814,7 +797,6 @@
         let micBuffer = null;
         let micTimerId = null;
         let micHistory = [];
-          let micLastAssignedBeat = -999;
         // Beta 64: diagnòstic passiu; no modifica els criteris d'encert.
         const diagnosticRows = [];
         let diagnosticLastFrame = 0, diagnosticSamples = 0;
@@ -832,7 +814,7 @@
             const csv = '\uFEFF' + [cols.join(';'), ...diagnosticRows.map(r => cols.map(c => esc(r[c])).join(';'))].join('\r\n');
             const blob = new Blob([csv], {type:'text/csv;charset=utf-8'});
             const url = URL.createObjectURL(blob), a = document.createElement('a');
-            a.href=url; a.download='Guitarra_Magica_Beta65_diagnostic_'+new Date().toISOString().replace(/[:.]/g,'-')+'.csv';
+            a.href=url; a.download='Guitarra_Magica_Beta66_diagnostic_'+new Date().toISOString().replace(/[:.]/g,'-')+'.csv';
             document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),1000);
         }
         window.downloadDiagnosticCSV = downloadDiagnosticCSV;
@@ -847,23 +829,7 @@
         let guideSoundDisabledByMic = false;
         let userExitedFullscreen = false;
         let landscapePromptDismissed = false;
-        let deferredInstallPrompt = null;
-
-        // Captura l'esdeveniment natiu d'instal·lació PWA tan aviat com el navegador l'emet
-        window.addEventListener("beforeinstallprompt", (event) => {
-            event.preventDefault();
-            deferredInstallPrompt = event;
-            updateInstallPwaUI();
-        });
-
-        window.addEventListener("appinstalled", () => {
-            deferredInstallPrompt = null;
-            updateInstallPwaUI();
-            updateFullscreenUI();
-            showToast("🎉 Guitarra Màgica instal·lada correctament!");
-        });
-
-        window.onload = function () {
+          window.onload = function () {
             staffCanvas = document.getElementById("staffCanvas");
             if (staffCanvas) {
                 ctx = staffCanvas.getContext("2d");
@@ -1134,7 +1100,7 @@
                 if (!silent) {
                     showModal(
                         "Pantalla completa en aquest navegador",
-                        "Safari a l'iPhone no permet amagar automàticament les barres des de la web.\n\nPer utilitzar-la a pantalla completa sense barres:\n1. Toca el botó Compartir (quadrat amb fletxa) de Safari.\n2. Tria «Afegir a la pantalla d'inici».\n3. Obre l'app des de la nova icona."
+                        "Aquest navegador no permet activar la pantalla completa des de la pàgina web."
                     );
                 }
                 return false;
@@ -1212,7 +1178,7 @@
             if (label) label.textContent = isFs ? "Sortir" : "Pantalla completa";
 
             if (prompt) {
-                const showPrompt = isMobileLandscape() && !isFs && !landscapePromptDismissed && !isStandaloneApp();
+                const showPrompt = isMobileLandscape() && !isFs && !landscapePromptDismissed;
                 prompt.classList.toggle("hidden", !showPrompt);
             }
         }
@@ -1634,8 +1600,7 @@
             lastEvaluatedNote = { freq: 0, beat: -999, noteBeat: -999, rms: 0 };
             prevMicRms = 0;
             micHistory = [];
-              micLastAssignedBeat = -999;
-              clearMetronomeDotClasses();
+            clearMetronomeDotClasses();
 
             const scoreEl = document.getElementById("scoreDisplay");
             const errorEl = document.getElementById("errorDisplay");
@@ -3400,8 +3365,7 @@
                 source.connect(micAnalyser);
                 micRing = new Float32Array(4096); micPos = 0; micFill = 0;
                 micHistory = [];
-                  micLastAssignedBeat = -999;
-                  diag("capture_selected", {reason:"AnalyserNode forced for comparison"});
+                diag("capture_selected", {reason:"AnalyserNode forced for comparison"});
                 if (false && audioCtx.audioWorklet && window.AudioWorkletNode) { // Beta 64: prova controlada amb AnalyserNode
                     try {
                         const code = `class GuitarCapture extends AudioWorkletProcessor {
@@ -3610,7 +3574,18 @@
                 }
             }
 
-            // Marge posterior, sense solapar la nota seguent.
+                          // Beta 66: anticipació de la finestra d'entrada, sense modificar el marge posterior.
+              // 45 ms a 60 BPM, proporcional en pulsacions i limitat a 55 ms reals.
+              const advanceBeats = Math.min(0.055, 0.045 * 60 / bpm) * bpm / 60;
+              early += advanceBeats;
+              if (note) {
+                  const idx = activeNotes.indexOf(note);
+                  if (idx > 0) {
+                      const gap = note.beat - activeNotes[idx - 1].beat;
+                      if (gap > 0) early = Math.min(early, gap * 0.48);
+                  }
+              }
+// Marge posterior, sense solapar la nota seguent.
             late += 0.13 * bpm / 60;
             if (note) {
                 const idx = activeNotes.indexOf(note);
@@ -3658,33 +3633,16 @@
             }
         }
 
-          function pitchDistance(a, b) {
-              return a > 0 && b > 0 ? Math.abs(12 * Math.log2(a / b)) : Infinity;
-          }
-          function matchObservationToNote(note, obs) {
-              if (!obs || obs.used || obs.beat <= micLastAssignedBeat + 0.004 * bpm / 60) return false;
-              const {early, late} = getNoteMicWindow(note);
-              if (obs.beat < note.beat - early || obs.beat > note.beat + late) return false;
-              if (pitchDistance(obs.freq, note.freq) > 0.56) return false;
-              const idx = activeNotes.indexOf(note);
-              const previous = idx > 0 ? activeNotes[idx - 1] : null;
-              if (previous && previous.status === 'hit' && pitchDistance(previous.freq, note.freq) < 0.1) {
-                  // A sustained pitch alone cannot validate a second attack.
-                  if (!obs.onset && !(obs.beat >= note.beat && obs.rising)) return false;
-              }
-              return true;
-          }
-          function recoverMicHit(note) {
-              if (note.status !== 'pending') return;
-              const candidates = micHistory.filter(o => matchObservationToNote(note, o));
-              if (!candidates.length) return;
-              candidates.sort((a,b) => Math.abs(a.beat-note.beat)-Math.abs(b.beat-note.beat));
-              const chosen = candidates[0];
-              chosen.used = true;
-              micLastAssignedBeat = chosen.beat;
-              diag('history_match',{expected:note.name, note_beat:note.beat, freq_hz:chosen.freq, reason:chosen.onset?'onset':'pitch'});
-              recordMicHit(note, chosen.freq, chosen.rms);
-          }
+        function recoverMicHit(note) {
+            if (note.status !== 'pending') return;
+            const {early,late}=getNoteMicWindow(note);
+            const candidates=micHistory.filter(o => !o.used && o.beat >= note.beat-early &&
+                o.beat <= note.beat+late && Math.abs(12*Math.log2(o.freq/note.freq)) <= 0.56);
+            if (!candidates.length) return;
+            candidates.sort((a,b)=>Math.abs(a.beat-note.beat)-Math.abs(b.beat-note.beat));
+            candidates[0].used=true;
+            recordMicHit(note,candidates[0].freq,candidates[0].rms);
+        }
         function recordMicHit(note,freq,rms) {
             if (note.status !== 'pending') return;
             diag('note_accepted',{expected:note.name,expected_hz:note.freq,note_beat:note.beat,freq_hz:freq,rms});
@@ -3737,9 +3695,9 @@
             if (isPlaying && !isCountingIn && freq > 0 && rms >= 0.012) {
                 const last=micHistory[micHistory.length-1];
                 if (!last || heardBeat-last.beat >= 0.022*bpm/60 || isOnset)
-                    micHistory.push({freq,rms,beat:heardBeat,used:false,onset:isOnset,rising:isOnset});
+                    micHistory.push({freq,rms,beat:heardBeat,used:false});
             }
-            micHistory=micHistory.filter(o=>micNowBeat-o.beat < 0.32*bpm/60);
+            micHistory=micHistory.filter(o=>micNowBeat-o.beat < 0.38*bpm/60);
             const pendingInSegment = (isPlaying && !isCountingIn)
                 ? activeNotes.filter(n => {
                     if (n.status !== "pending") return false;
@@ -3777,13 +3735,30 @@
                 return;
             }
 
-              // One-to-one chronological matching. Historical readings remain available
-              // until the existing delayed verification, without widening its window.
-              if (pitchDistance(freq, targetPending.freq) <= 0.56) {
-                  recoverMicHit(targetPending);
-              } else {
-                  wrongNoteTracker.count = 0;
-              }
+            const semitoneErr = Math.abs(12 * Math.log2(freq / targetPending.freq));
+            const matchesPrevPitch = lastEvaluatedNote.freq > 0 &&
+                (elapsedBeats - lastEvaluatedNote.beat) < 1.5 &&
+                Math.abs(12 * Math.log2(freq / lastEvaluatedNote.freq)) <= 0.60;
+
+            if (semitoneErr <= 0.56) {
+                // Si dues notes seguides tenen la mateixa altura, espera un nou atac o arribar al temps exacte
+                if (matchesPrevPitch && !isOnset &&
+                    lastMicOnsetBeat < targetPending.beat - Math.min(0.06 * bpm / 60, targetPending.duration * 0.20) &&
+                    heardBeat < targetPending.beat + Math.min(0.04 * bpm / 60, targetPending.duration * 0.12)) {
+                    return;
+                }
+
+                const obs=[...micHistory].reverse().find(o=>!o.used &&
+                    Math.abs(o.beat-heardBeat)<0.08*bpm/60 &&
+                    Math.abs(12*Math.log2(o.freq/targetPending.freq))<=0.56);
+                if (obs) obs.used=true;
+                recordMicHit(targetPending,freq,rms);
+            } else if (semitoneErr >= 0.72) {
+                // No penalitzem ressonancies o atacs inestables abans de la verificacio final.
+                wrongNoteTracker.count=0;
+            } else {
+                wrongNoteTracker.count = 0;
+            }
         }
 
         /**
@@ -3864,20 +3839,6 @@
                 }
             }
 
-              // Beta 65: check a shorter-period octave candidate only when the
-              // waveform itself supports it. Never blindly double the pitch.
-              const halfTau = Math.round(bestTau / 2);
-              if (halfTau >= minLag + 1 && halfTau < maxLag - 1) {
-                  let candidate = halfTau;
-                  for (let k = Math.max(minLag, halfTau - 3); k <= Math.min(maxLag - 1, halfTau + 3); k++) {
-                      if (cmndf[k] < cmndf[candidate]) candidate = k;
-                  }
-                  if (cmndf[candidate] < 0.18 &&
-                      cmndf[candidate] <= cmndf[bestTau] * 1.45) {
-                      diag('octave_candidate', {freq_hz:sampleRate / candidate, reason:'supported shorter period'});
-                      bestTau = candidate;
-                  }
-              }
             // Interpolació parabòlica sobre CMNDF
             let betterTau = bestTau;
             if (bestTau > minLag && bestTau < maxLag) {
@@ -4353,366 +4314,6 @@
 
             osc.start(now);
             osc.stop(now + 0.065);
-        }
-
-        // =========================================================================
-        // 11. SUPORT PWA (SERVICE WORKER, INSTAL·LACIÓ I GENERADOR ?pwa=1)
-        // =========================================================================
-        function isIosDevice() {
-            const ua = window.navigator.userAgent || "";
-            return /iPad|iPhone|iPod/.test(ua) || (window.navigator.platform === "MacIntel" && window.navigator.maxTouchPoints > 1);
-        }
-
-        function updateInstallPwaUI() {
-            const btn = document.getElementById("installPwaBtn");
-            if (!btn) return;
-            const isTopWindow = window.self === window.top;
-            const canShowInstall = isTopWindow && !isStandaloneApp() && (Boolean(deferredInstallPrompt) || isIosDevice());
-            btn.classList.toggle("hidden", !canShowInstall);
-        }
-
-        async function installPwaApp() {
-            if (deferredInstallPrompt) {
-                try {
-                    deferredInstallPrompt.prompt();
-                    const { outcome } = await deferredInstallPrompt.userChoice;
-                    if (outcome === "accepted") {
-                        deferredInstallPrompt = null;
-                        updateInstallPwaUI();
-                    }
-                } catch (err) {
-                    console.warn("No s'ha pogut mostrar la instal·lació PWA:", err);
-                }
-                return;
-            }
-
-            if (isIosDevice() && !isStandaloneApp()) {
-                showModal(
-                    "Instal·lar Guitarra Màgica a iPhone/iPad",
-                    "1. Obre aquesta pàgina amb Safari.\n2. Toca el botó Compartir (quadrat amb fletxa cap amunt).\n3. Tria «Afegir a la pantalla d'inici».\n4. Toca «Afegir» i ja la tindràs com una app a pantalla completa i fora de línia!"
-                );
-            }
-        }
-
-        function initPwaSupport() {
-            updateInstallPwaUI();
-
-            // Registra el Service Worker quan la pàgina corre sota HTTPS / localhost fora d'iframe
-            const isTopWindow = window.self === window.top;
-            if ("serviceWorker" in navigator && window.isSecureContext && isTopWindow) {
-                navigator.serviceWorker.register("./sw.js", { scope: "./" })
-                    .then((reg) => {
-                        // Quan hi ha una versió nova (p. ex. puges un nou index.html), activa-la automàticament
-                        reg.addEventListener("updatefound", () => {
-                            const newWorker = reg.installing;
-                            if (!newWorker) return;
-                            newWorker.addEventListener("statechange", () => {
-                                if (newWorker.state === "installed" && navigator.serviceWorker.controller) {
-                                    showToast("🔄 Nova versió disponible. S'actualitzarà en recarregar.");
-                                }
-                            });
-                        });
-                    })
-                    .catch((err) => {
-                        console.warn("Service Worker no registrat:", err);
-                    });
-            }
-
-            // Assistent discret per descarregar els fitxers PWA amb ?pwa=1 (per publicar a GitHub Pages)
-            const params = new URLSearchParams(window.location.search);
-            if (params.get("pwa") === "1") {
-                setTimeout(openPwaAssetsModal, 250);
-            }
-        }
-
-        function getPwaIconSvgMarkup() {
-            return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <defs>
-    <linearGradient id="bgGrad" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#34d399"/>
-      <stop offset="100%" stop-color="#14b8a6"/>
-    </linearGradient>
-    <linearGradient id="classicalWoodGrad" x1="20" y1="30" x2="44" y2="58" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#f9d88c"/>
-      <stop offset="55%" stop-color="#e39d42"/>
-      <stop offset="100%" stop-color="#bd6e22"/>
-    </linearGradient>
-    <linearGradient id="classicalRimGrad" x1="19" y1="30" x2="45" y2="59" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#6e3618"/>
-      <stop offset="100%" stop-color="#431d0c"/>
-    </linearGradient>
-  </defs>
-  <rect width="512" height="512" rx="108" fill="url(#bgGrad)"/>
-  <g transform="translate(36 36) scale(6.875)" fill="none">
-    <g transform="rotate(40 32 32)">
-      <g stroke="#d6b888" stroke-width="1.2" stroke-linecap="round">
-        <line x1="26.5" y1="6.8" x2="28.6" y2="6.8"/>
-        <line x1="26.5" y1="9.3" x2="28.6" y2="9.3"/>
-        <line x1="26.5" y1="11.8" x2="28.6" y2="11.8"/>
-        <line x1="35.4" y1="6.8" x2="37.5" y2="6.8"/>
-        <line x1="35.4" y1="9.3" x2="37.5" y2="9.3"/>
-        <line x1="35.4" y1="11.8" x2="37.5" y2="11.8"/>
-      </g>
-      <g fill="#fff8e7" stroke="#5c2d16" stroke-width="0.6">
-        <ellipse cx="26.1" cy="6.8" rx="1.15" ry="0.9"/>
-        <ellipse cx="26.1" cy="9.3" rx="1.15" ry="0.9"/>
-        <ellipse cx="26.1" cy="11.8" rx="1.15" ry="0.9"/>
-        <ellipse cx="37.9" cy="6.8" rx="1.15" ry="0.9"/>
-        <ellipse cx="37.9" cy="9.3" rx="1.15" ry="0.9"/>
-        <ellipse cx="37.9" cy="11.8" rx="1.15" ry="0.9"/>
-      </g>
-      <rect x="28.0" y="4.2" width="8.0" height="10.0" rx="1.3" fill="#6b3416" stroke="#3b1a0a" stroke-width="1.1"/>
-      <rect x="29.6" y="5.9" width="1.55" height="6.3" rx="0.75" fill="#231007"/>
-      <rect x="32.85" y="5.9" width="1.55" height="6.3" rx="0.75" fill="#231007"/>
-      <path d="M 32 30.8 C 37.8 30.8 41.5 32.8 41.5 36.2 C 41.5 38.8 38.6 39.7 38.6 41.6 C 38.6 43.6 44.6 45.2 44.6 50.0 C 44.6 55.2 40.0 58.4 32 58.4 C 24.0 58.4 19.4 55.2 19.4 50.0 C 19.4 45.2 25.4 43.6 25.4 41.6 C 25.4 39.7 22.5 38.8 22.5 36.2 C 22.5 32.8 26.2 30.8 32 30.8 Z" fill="url(#classicalWoodGrad)" stroke="url(#classicalRimGrad)" stroke-width="1.9" stroke-linejoin="round"/>
-      <path d="M 24.6 35.8 C 24.7 33.8 26.6 32.6 29.0 32.3" stroke="#fff7e6" stroke-width="1.1" stroke-linecap="round" opacity="0.45"/>
-      <path d="M 21.8 49.6 C 21.9 46.6 23.6 45.0 25.2 44.3" stroke="#fff7e6" stroke-width="1.2" stroke-linecap="round" opacity="0.38"/>
-      <circle cx="32" cy="39.8" r="5.9" stroke="#7c3a14" stroke-width="0.9"/>
-      <circle cx="32" cy="39.8" r="5.1" stroke="#fef3c7" stroke-width="1.15" stroke-dasharray="1.6 1.1"/>
-      <circle cx="32" cy="39.8" r="4.1" fill="#261108" stroke="#4a220e" stroke-width="0.8"/>
-      <rect x="26.0" y="50.4" width="12.0" height="3.2" rx="0.8" fill="#522510" stroke="#361708" stroke-width="0.7"/>
-      <rect x="27.8" y="51.2" width="8.4" height="0.95" rx="0.35" fill="#fff8e7"/>
-      <path d="M 29.6 14.3 L 34.4 14.3 L 35.0 35.85 L 29.0 35.85 Z" fill="#472310" stroke="#2c1408" stroke-width="0.9"/>
-      <g stroke="#e6d7b8" stroke-width="0.5" opacity="0.65">
-        <line x1="29.55" y1="17.8" x2="34.45" y2="17.8"/>
-        <line x1="29.45" y1="21.4" x2="34.55" y2="21.4"/>
-        <line x1="29.35" y1="25.0" x2="34.65" y2="25.0"/>
-        <line x1="29.25" y1="28.6" x2="34.75" y2="28.6"/>
-        <line x1="29.15" y1="32.2" x2="34.85" y2="32.2"/>
-      </g>
-      <rect x="29.2" y="13.5" width="5.6" height="1.35" rx="0.4" fill="#fff8e7" stroke="#5c2d16" stroke-width="0.4"/>
-      <g stroke="#fff9eb" stroke-width="0.58" stroke-linecap="round" opacity="0.92">
-        <line x1="30.25" y1="14.2" x2="29.1" y2="51.4"/>
-        <line x1="31.4" y1="14.2" x2="31.0" y2="51.4"/>
-        <line x1="32.6" y1="14.2" x2="33.0" y2="51.4"/>
-        <line x1="33.75" y1="14.2" x2="34.9" y2="51.4"/>
-      </g>
-    </g>
-  </g>
-</svg>`;
-        }
-
-        function getPwaManifestJson() {
-            return JSON.stringify({
-                id: "./",
-                name: "Guitarra Màgica — Dictat instrumental",
-                short_name: "Guitarra Màgica",
-                description: "Dictat instrumental interactiu de guitarra amb pentagrama, metrònom i detecció de notes pel micròfon.",
-                lang: "ca",
-                start_url: "./",
-                scope: "./",
-                display: "standalone",
-                display_override: ["standalone", "minimal-ui"],
-                orientation: "any",
-                background_color: "#ecfdf5",
-                theme_color: "#ecfdf5",
-                categories: ["education", "music"],
-                icons: [
-                    { src: "./icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
-                    { src: "./icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
-                    { src: "./icon-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
-                    { src: "./icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" }
-                ]
-            }, null, 2);
-        }
-
-        function getPwaSwJs() {
-            return `const CACHE_NAME = "guitarra-magica-pwa-v1";
-const CORE_ASSETS = [
-    "./",
-    "./index.html",
-    "./manifest.json",
-    "./icon.svg"
-];
-const OPTIONAL_ASSETS = [
-    "./icon-192.png",
-    "./icon-512.png",
-    "./apple-touch-icon.png"
-];
-
-self.addEventListener("install", (event) => {
-    event.waitUntil((async () => {
-        const cache = await caches.open(CACHE_NAME);
-        await cache.addAll(CORE_ASSETS);
-        await Promise.allSettled(
-            OPTIONAL_ASSETS.map(async (url) => {
-                const res = await fetch(url);
-                if (res.ok) await cache.put(url, res);
-            })
-        );
-        await self.skipWaiting();
-    })());
-});
-
-self.addEventListener("activate", (event) => {
-    event.waitUntil((async () => {
-        const keys = await caches.keys();
-        await Promise.all(
-            keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))
-        );
-        await self.clients.claim();
-    })());
-});
-
-self.addEventListener("fetch", (event) => {
-    const req = event.request;
-    if (req.method !== "GET") return;
-
-    const url = new URL(req.url);
-    const isSameOrigin = url.origin === self.location.origin;
-    const isDocument = req.mode === "navigate" ||
-        (isSameOrigin && (url.pathname.endsWith("/") || url.pathname.endsWith("/index.html") || url.pathname.endsWith("/manifest.json")));
-
-    // Network-First per a index.html i manifest.json: sempre baixa la versió nova si hi ha Internet
-    if (isDocument) {
-        event.respondWith((async () => {
-            const cache = await caches.open(CACHE_NAME);
-            try {
-                const fresh = await fetch(req);
-                if (fresh && fresh.ok) {
-                    cache.put(req, fresh.clone());
-                }
-                return fresh;
-            } catch (_) {
-                return (await cache.match(req)) || (await cache.match("./index.html")) || (await cache.match("./"));
-            }
-        })());
-        return;
-    }
-
-    // Stale-While-Revalidate per a icones, Tailwind CSS i Google Fonts (funciona fora de línia)
-    const isAllowedExternal =
-        url.hostname === "cdn.tailwindcss.com" ||
-        url.hostname === "fonts.googleapis.com" ||
-        url.hostname === "fonts.gstatic.com";
-
-    if (isSameOrigin || isAllowedExternal) {
-        event.respondWith((async () => {
-            const cache = await caches.open(CACHE_NAME);
-            const cached = await cache.match(req);
-            const networkPromise = fetch(req).then((res) => {
-                if (res && (res.ok || res.type === "opaque")) {
-                    cache.put(req, res.clone());
-                }
-                return res;
-            }).catch(() => null);
-
-            return cached || (await networkPromise) || new Response("", { status: 503 });
-        })());
-    }
-});
-`;
-        }
-
-        function triggerBlobDownload(blob, filename) {
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement("a");
-            a.href = url;
-            a.download = filename;
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 1200);
-        }
-
-        function renderIconPngBlob(size, squareBg = false) {
-            return new Promise((resolve, reject) => {
-                const svg = getPwaIconSvgMarkup();
-                const svgBlob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
-                const url = URL.createObjectURL(svgBlob);
-                const img = new Image();
-                img.onload = () => {
-                    const canvas = document.createElement("canvas");
-                    canvas.width = size;
-                    canvas.height = size;
-                    const c = canvas.getContext("2d");
-                    if (squareBg) {
-                        // Fons quadrat complet per a apple-touch-icon (iOS hi aplica la seva pròpia màscara)
-                        const grad = c.createLinearGradient(0, 0, size, size);
-                        grad.addColorStop(0, "#34d399");
-                        grad.addColorStop(1, "#14b8a6");
-                        c.fillStyle = grad;
-                        c.fillRect(0, 0, size, size);
-                    }
-                    c.drawImage(img, 0, 0, size, size);
-                    URL.revokeObjectURL(url);
-                    canvas.toBlob((blob) => {
-                        if (blob) resolve(blob);
-                        else reject(new Error("No s'ha pogut generar el PNG."));
-                    }, "image/png");
-                };
-                img.onerror = () => {
-                    URL.revokeObjectURL(url);
-                    reject(new Error("No s'ha pogut carregar la icona SVG."));
-                };
-                img.src = url;
-            });
-        }
-
-        async function downloadPwaAsset(assetId) {
-            try {
-                if (assetId === "manifest") {
-                    triggerBlobDownload(new Blob([getPwaManifestJson()], { type: "application/manifest+json;charset=utf-8" }), "manifest.json");
-                } else if (assetId === "sw") {
-                    triggerBlobDownload(new Blob([getPwaSwJs()], { type: "application/javascript;charset=utf-8" }), "sw.js");
-                } else if (assetId === "svg") {
-                    triggerBlobDownload(new Blob([getPwaIconSvgMarkup()], { type: "image/svg+xml;charset=utf-8" }), "icon.svg");
-                } else if (assetId === "png192") {
-                    const blob = await renderIconPngBlob(192, false);
-                    triggerBlobDownload(blob, "icon-192.png");
-                } else if (assetId === "png512") {
-                    const blob = await renderIconPngBlob(512, false);
-                    triggerBlobDownload(blob, "icon-512.png");
-                } else if (assetId === "apple") {
-                    const blob = await renderIconPngBlob(180, true);
-                    triggerBlobDownload(blob, "apple-touch-icon.png");
-                } else if (assetId === "all") {
-                    const ids = ["manifest", "sw", "svg", "png192", "png512", "apple"];
-                    for (const id of ids) {
-                        await downloadPwaAsset(id);
-                        await new Promise(r => setTimeout(r, 260));
-                    }
-                    showToast("📦 6 fitxers PWA descarregats!");
-                    return;
-                }
-                showToast("✅ Fitxer descarregat.");
-            } catch (err) {
-                console.warn("Error descarregant fitxer PWA:", err);
-                showToast("⚠️ Error generant el fitxer.");
-            }
-        }
-
-        function openPwaAssetsModal() {
-            const modal = document.getElementById("messageModal");
-            const titleEl = document.getElementById("modalTitle");
-            const msgEl = document.getElementById("modalMessage");
-            const statsEl = document.getElementById("modalStats");
-            const actionsEl = document.getElementById("modalActions");
-            if (!modal || !titleEl || !msgEl || !actionsEl) return;
-
-            titleEl.textContent = "📦 Fitxers PWA per a GitHub Pages";
-            msgEl.textContent = "Descarrega aquests 6 fitxers i puja'ls al teu repositori de GitHub juntament amb index.html perquè Guitarra Màgica es pugui instal·lar com una app i funcioni fora de línia.";
-            if (statsEl) {
-                statsEl.innerHTML = "";
-                statsEl.classList.add("hidden");
-            }
-            actionsEl.innerHTML = `
-                <button type="button" onclick="downloadPwaAsset('all')" class="w-full min-h-[44px] bg-teal-500 hover:bg-teal-600 active:scale-95 text-white font-bold py-2.5 px-6 rounded-full shadow-md transition cursor-pointer">
-                    ⬇ Descarregar tots els 6 fitxers
-                </button>
-                <div class="grid grid-cols-2 gap-1.5 mt-1">
-                    <button type="button" onclick="downloadPwaAsset('manifest')" class="min-h-[38px] bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-1.5 px-3 rounded-xl text-xs transition cursor-pointer">manifest.json</button>
-                    <button type="button" onclick="downloadPwaAsset('sw')" class="min-h-[38px] bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-1.5 px-3 rounded-xl text-xs transition cursor-pointer">sw.js</button>
-                    <button type="button" onclick="downloadPwaAsset('svg')" class="min-h-[38px] bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-1.5 px-3 rounded-xl text-xs transition cursor-pointer">icon.svg</button>
-                    <button type="button" onclick="downloadPwaAsset('png192')" class="min-h-[38px] bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-1.5 px-3 rounded-xl text-xs transition cursor-pointer">icon-192.png</button>
-                    <button type="button" onclick="downloadPwaAsset('png512')" class="min-h-[38px] bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-1.5 px-3 rounded-xl text-xs transition cursor-pointer">icon-512.png</button>
-                    <button type="button" onclick="downloadPwaAsset('apple')" class="min-h-[38px] bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-1.5 px-3 rounded-xl text-xs transition cursor-pointer">apple-touch-icon.png</button>
-                </div>
-                <button type="button" onclick="closeModal()" class="w-full min-h-[40px] mt-1 bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 font-bold py-2 px-6 rounded-full transition cursor-pointer">
-                    Tancar
-                </button>
-            `;
-            modal.classList.remove("hidden");
         }
 
         // =========================================================================
